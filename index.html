@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+  .memo {
+    width: 100%;
+    margin-bottom: 15px;
+  }
+
+  .editor {
+    width: 100%;
+    min-height: 150px;
+    padding: 10px;
+    border: 1px solid gray;
+    border-radius: 5px;
+    box-sizing: border-box;
+    resize: vertical;
+    overflow: auto;
+  }
+
+  .editor:empty::before {
+    content: attr(data-placeholder);
+    color: gray;
+    pointer-events: none;
+  }
+
+  .editor img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  button {
+    margin: 5px;
+    padding: 5px 10px;
+  }
+</style>
+</head>
+
+<body>
+
+<h3>メモ管理</h3>
+
+<div id="memoList"></div>
+
+<button onclick="addMemo()">＋ メモを追加</button>
+
+<script>
+let db;
+
+// データベースを開く
+const request = indexedDB.open("MemoDatabase", 1);
+
+request.onupgradeneeded = function(event) {
+  const database = event.target.result;
+
+  if (!database.objectStoreNames.contains("memos")) {
+    database.createObjectStore("memos", {
+      keyPath: "id",
+      autoIncrement: true
+    });
+  }
+};
+
+request.onsuccess = function(event) {
+  db = event.target.result;
+  loadMemos();
+};
+
+request.onerror = function() {
+  alert("データベースを開けませんでした");
+};
+
+// メモを追加
+function addMemo() {
+  const transaction = db.transaction("memos", "readwrite");
+  const store = transaction.objectStore("memos");
+
+  const request = store.add({
+    content: ""
+  });
+
+  request.onsuccess = function() {
+    createMemo(request.result, "");
+  };
+}
+
+// メモ欄を作成
+function createMemo(id, content) {
+  const memo = document.createElement("div");
+  memo.className = "memo";
+
+  const editor = document.createElement("div");
+  editor.className = "editor";
+  editor.contentEditable = "true";
+  editor.dataset.placeholder = "メモを入力してください";
+  editor.innerHTML = content;
+
+  const saveButton = document.createElement("button");
+  saveButton.textContent = "保存";
+
+  saveButton.onclick = function() {
+    saveMemo(id, editor.innerHTML);
+  };
+
+  const deleteButton = document.createElement("button");
+  deleteButton.textContent = "削除";
+
+  deleteButton.onclick = function() {
+    deleteMemo(id, memo);
+  };
+
+  // 画像貼り付け
+  editor.addEventListener("paste", function(event) {
+    for (const item of event.clipboardData.items) {
+      if (item.type.startsWith("image/")) {
+        event.preventDefault();
+
+        const file = item.getAsFile();
+        if (!file) return;
+
+        const reader = new FileReader();
+
+        reader.onload = function(e) {
+          const img = document.createElement("img");
+          img.src = e.target.result;
+          editor.appendChild(img);
+        };
+
+        reader.readAsDataURL(file);
+        return;
+      }
+    }
+  });
+
+  memo.appendChild(editor);
+  memo.appendChild(saveButton);
+  memo.appendChild(deleteButton);
+
+  document.getElementById("memoList").appendChild(memo);
+}
+
+// メモを保存
+function saveMemo(id, content) {
+  const transaction = db.transaction("memos", "readwrite");
+  const store = transaction.objectStore("memos");
+
+  store.put({
+    id: id,
+    content: content
+  });
+
+  transaction.oncomplete = function() {
+    alert("保存しました");
+  };
+
+  transaction.onerror = function() {
+    alert("保存に失敗しました");
+  };
+}
+
+// メモを読み込む
+function loadMemos() {
+  const transaction = db.transaction("memos", "readonly");
+  const store = transaction.objectStore("memos");
+
+  const request = store.getAll();
+
+  request.onsuccess = function() {
+    request.result.forEach(memo => {
+      createMemo(memo.id, memo.content);
+    });
+  };
+}
+
+// メモを削除
+function deleteMemo(id, element) {
+  if (!confirm("このメモを削除しますか？")) return;
+
+  const transaction = db.transaction("memos", "readwrite");
+  const store = transaction.objectStore("memos");
+
+  store.delete(id);
+
+  transaction.oncomplete = function() {
+    element.remove();
+  };
+}
+</script>
+
+</body>
+</html>
